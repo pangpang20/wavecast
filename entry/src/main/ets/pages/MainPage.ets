@@ -6,11 +6,40 @@ import { PlayerService } from '../service/PlayerService';
 import { DownloadService } from '../service/DownloadService';
 import { UIUtils, ToastOptions, RouteParams } from '../common/UIUtils';
 
+class PodcastDataSource implements IDataSource {
+  private podcasts: Podcast[] = [];
+  private listeners: Set<DataChangeListener> = new Set<DataChangeListener>();
+
+  totalCount(): number {
+    return this.podcasts.length;
+  }
+
+  getData(index: number): Podcast {
+    return this.podcasts[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.add(listener);
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.delete(listener);
+  }
+
+  reload(podcasts: Podcast[]): void {
+    this.podcasts = podcasts;
+    this.listeners.forEach((listener: DataChangeListener) => {
+      listener.onDataReloaded();
+    });
+  }
+}
+
 @Entry
 @Component
 struct MainPage {
   @State currentTabIndex: number = 0;
-  @State podcasts: Podcast[] = [];
+  @State podcastCount: number = 0;
+  private podcastSource: PodcastDataSource = new PodcastDataSource();
   @State isLoading: boolean = false;
   @State hasCurrentEpisode: boolean = false;
   @State currentEpisode: Episode | null = null;
@@ -334,7 +363,9 @@ struct MainPage {
   async loadSubscriptions() {
     this.isLoading = true;
     try {
-      this.podcasts = await PodcastService.getInstance().getSubscribedPodcasts();
+      const podcasts: Podcast[] = await PodcastService.getInstance().getSubscribedPodcasts();
+      this.podcastSource.reload(podcasts);
+      this.podcastCount = podcasts.length;
     } catch (error) {
       console.error('Failed to load subscriptions:', error);
     } finally {
@@ -539,11 +570,11 @@ struct MainPage {
           .width(50)
           .height(50)
           .margin({ top: 100 })
-      } else if (this.podcasts.length === 0) {
+      } else if (this.podcastCount === 0) {
         this.buildEmptyView('暂无订阅', '点击右上角添加播客');
       } else {
         List({ space: 12 }) {
-          ForEach(this.podcasts, (podcast: Podcast) => {
+          LazyForEach(this.podcastSource, (podcast: Podcast) => {
             ListItem() {
               this.buildPodcastItem(podcast);
             }
